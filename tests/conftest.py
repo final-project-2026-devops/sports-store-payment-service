@@ -1,39 +1,16 @@
 import os
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
 
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ.setdefault("DYNAMODB_TABLE_NAME", "test-table")
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from database import get_db_table
 from main import app
-
-
-class AsyncCursor:
-    """Minimal async iterator for mocking Motor cursors (chainable skip/limit)."""
-
-    def __init__(self, items):
-        self.items = list(items)
-
-    def skip(self, _n):
-        return self
-
-    def limit(self, _n):
-        return self
-
-    def sort(self, *_args, **_kwargs):
-        return self
-
-    def __aiter__(self):
-        self._iter = iter(self.items)
-        return self
-
-    async def __anext__(self):
-        try:
-            return next(self._iter)
-        except StopIteration:
-            raise StopAsyncIteration
 
 
 def make_token(user_id="507f1f77bcf86cd799439011", email="user@test.com",
@@ -60,3 +37,23 @@ def auth_headers():
 @pytest.fixture
 def admin_headers():
     return {"Authorization": f"Bearer {make_token(role='admin')}"}
+
+
+@pytest.fixture
+def mock_table():
+    """Stand in for the DynamoDB Table dependency (get_db_table).
+
+    `scan` and `put_item` are AsyncMocks returning DynamoDB-shaped
+    responses; tests configure return values per case. Installed as a
+    dependency override for the duration of the test.
+    """
+    table = MagicMock()
+    table.scan = AsyncMock(return_value={"Items": []})
+    table.put_item = AsyncMock(return_value={})
+
+    async def _override_get_db_table():
+        yield table
+
+    app.dependency_overrides[get_db_table] = _override_get_db_table
+    yield table
+    app.dependency_overrides.pop(get_db_table, None)

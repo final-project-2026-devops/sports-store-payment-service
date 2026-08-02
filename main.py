@@ -3,7 +3,6 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from database import payments_collection
 from routes import payments
 
 logger = logging.getLogger("payment-service")
@@ -18,14 +17,6 @@ app.add_middleware(
 )
 
 app.include_router(payments.router, prefix="/api")
-
-
-@app.on_event("startup")
-async def create_indexes():
-    try:
-        await payments_collection.create_index("idempotency_key", unique=True)
-    except Exception as exc:  # Mongo may be unavailable (e.g. unit tests)
-        logger.warning("Index creation skipped: %s", exc)
 
 
 @app.get("/health")
