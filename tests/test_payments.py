@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 PAYMENT_ID = "507f1f77bcf86cd799439031"
 
@@ -11,7 +11,7 @@ CHARGE_PAYLOAD = {
 }
 
 STORED_PAYMENT = {
-    "_id": PAYMENT_ID,
+    "payment_id": PAYMENT_ID,
     "idempotency_key": "ORD-2026-000123",
     "order_number": "ORD-2026-000123",
     "user_id": "507f1f77bcf86cd799439011",
@@ -23,11 +23,9 @@ STORED_PAYMENT = {
 
 
 def test_charge_success(client, auth_headers):
-    with patch("routes.payments.payments_collection") as mock_col:
-        mock_col.find_one = AsyncMock(return_value=None)
-        mock_col.insert_one = AsyncMock(
-            return_value=MagicMock(inserted_id=PAYMENT_ID)
-        )
+    with patch("routes.payments.payments_table") as mock_table:
+        mock_table.get_item = MagicMock(return_value={})
+        mock_table.put_item = MagicMock(return_value={})
         response = client.post(
             "/api/payments/charge", json=CHARGE_PAYLOAD, headers=auth_headers
         )
@@ -36,17 +34,15 @@ def test_charge_success(client, auth_headers):
     body = response.json()
     assert body["status"] == "succeeded"
     assert body["card_last4"] == "4242"
-    inserted = mock_col.insert_one.call_args.args[0]
+    inserted = mock_table.put_item.call_args.kwargs["Item"]
     assert "card_number" not in inserted
 
 
 def test_charge_failure_suffix(client, auth_headers):
     payload = dict(CHARGE_PAYLOAD, card_number="4242424242420000")
-    with patch("routes.payments.payments_collection") as mock_col:
-        mock_col.find_one = AsyncMock(return_value=None)
-        mock_col.insert_one = AsyncMock(
-            return_value=MagicMock(inserted_id=PAYMENT_ID)
-        )
+    with patch("routes.payments.payments_table") as mock_table:
+        mock_table.get_item = MagicMock(return_value={})
+        mock_table.put_item = MagicMock(return_value={})
         response = client.post(
             "/api/payments/charge", json=payload, headers=auth_headers
         )
@@ -56,16 +52,16 @@ def test_charge_failure_suffix(client, auth_headers):
 
 
 def test_charge_idempotent_replay(client, auth_headers):
-    with patch("routes.payments.payments_collection") as mock_col:
-        mock_col.find_one = AsyncMock(return_value=STORED_PAYMENT.copy())
-        mock_col.insert_one = AsyncMock()
+    with patch("routes.payments.payments_table") as mock_table:
+        mock_table.get_item = MagicMock(return_value={"Item": STORED_PAYMENT.copy()})
+        mock_table.put_item = MagicMock()
         response = client.post(
             "/api/payments/charge", json=CHARGE_PAYLOAD, headers=auth_headers
         )
 
     assert response.status_code == 200
     assert response.json()["payment_id"] == PAYMENT_ID
-    mock_col.insert_one.assert_not_called()
+    mock_table.put_item.assert_not_called()
 
 
 def test_charge_invalid_amount_422(client, auth_headers):
@@ -82,8 +78,8 @@ def test_charge_requires_token(client):
 
 
 def test_get_payment_found(client, auth_headers):
-    with patch("routes.payments.payments_collection") as mock_col:
-        mock_col.find_one = AsyncMock(return_value=STORED_PAYMENT.copy())
+    with patch("routes.payments.payments_table") as mock_table:
+        mock_table.get_item = MagicMock(return_value={"Item": STORED_PAYMENT.copy()})
         response = client.get(
             "/api/payments/ORD-2026-000123", headers=auth_headers
         )
@@ -93,8 +89,8 @@ def test_get_payment_found(client, auth_headers):
 
 
 def test_get_payment_missing_404(client, auth_headers):
-    with patch("routes.payments.payments_collection") as mock_col:
-        mock_col.find_one = AsyncMock(return_value=None)
+    with patch("routes.payments.payments_table") as mock_table:
+        mock_table.get_item = MagicMock(return_value={})
         response = client.get("/api/payments/GHOST", headers=auth_headers)
 
     assert response.status_code == 404
